@@ -13,6 +13,7 @@ local strings = {
 	menutip = { "Choose the route and what is shown.", "Route und Anzeige wählen." },
 	stops = { "Boss numbers and stops", "Boss-Nummern und Stopps" },
 	notes = { "Notes", "Notizen" },
+	player = { "Own position", "Eigene Position" },
 	gotolevel = { "Click: go to this level.", "Klick: zu dieser Ebene wechseln." },
 	shown = { "Route shown.", "Route eingeblendet." },
 	hidden = { "Route hidden.", "Route ausgeblendet." },
@@ -31,6 +32,7 @@ function NS.Print(text)
 	DEFAULT_CHAT_FRAME:AddMessage("|cffe6b85cRoutes for DungeonJournal|r:" .. tostring(text))
 end
 
+local max, floor = math.max, math.floor
 local FDJ, FDR, db
 local last              -- { data = FDJ map data } of the last map render
 local lastKey           -- FDR dungeon key of what is shown now (nil: no route here)
@@ -78,6 +80,8 @@ local function OpenMenu(owner)
 				function() db.stops = not db.stops Redraw() end)
 			root:CreateCheckbox(NS.T("notes"), function() return db.notes end,
 				function() db.notes = not db.notes Redraw() end)
+			root:CreateCheckbox(NS.T("player"), function() return db.player end,
+				function() db.player = not db.player Redraw() end)
 		end)
 	else
 		-- No menu API: step through the routes.
@@ -146,6 +150,10 @@ Refresh = function(data)
 	last = { data = data }
 	local floorIndex = jf.dungeonMapFloor or 1
 	local key, fdrFloor = NS.Mapping.Resolve(FDJ, FDR, data, floorIndex)
+	-- The own position does not depend on the route being shown.
+	local _, holderH = holder:GetSize()
+	local baseH = jf.dungeonMapBaseH or holderH or 368
+	NS.Player.Set(FDR, holder, db.player and key or nil, fdrFloor, max(22, floor(baseH * 0.06)))
 	local route = key and FDR:GetActiveRoute(key)
 	lastKey = route and key or nil
 	UpdateControls(panel, holder, lastKey)
@@ -153,10 +161,9 @@ Refresh = function(data)
 		NS.Render.Clear()
 		return
 	end
-	local _, holderHeight = holder:GetSize()
 	NS.Render.Draw({
 		FDJ = FDJ, FDR = FDR, db = db, holder = holder, data = data, floorIndex = floorIndex,
-		dungeonName = NS.Mapping.DungeonName(FDJ, data), baseH = jf.dungeonMapBaseH or holderHeight or 368,
+		dungeonName = NS.Mapping.DungeonName(FDJ, data), baseH = baseH,
 		key = key, route = route, fdrFloor = fdrFloor,
 	})
 end
@@ -177,6 +184,9 @@ local function Start()
 	if db.show == nil then db.show = true end
 	if db.stops == nil then db.stops = true end
 	if db.notes == nil then db.notes = true end
+	if db.player == nil then db.player = true end
+	-- Without the hook the position still shows, but only while an FDR window is open too.
+	NS.Player.InstallLocatorHook(FDR)
 
 	hooksecurefunc(FDJ, "RenderCustomDungeonMap", function(data) Safe(Refresh, data) end)
 	for _, event in ipairs({ "ROUTE_CHANGED", "PROGRESS_CHANGED", "ROUTE_LIST_CHANGED", "EDITOR_CHANGED" }) do

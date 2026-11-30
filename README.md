@@ -11,6 +11,7 @@ DungeonJournal and Forever Dungeon Routes each bring their own dungeon maps. Wit
 - Boss, rare and optional stops that you have ticked off in Forever Dungeon Routes appear dimmed with a check mark.
 - Route menu (button `v` at the bottom right of the map): switch between the available routes of the dungeon, show or hide boss numbers and notes.
 - Button `Route` at the bottom right of the map, or `/fdjr`, shows and hides the route. `/fdjr on` and `/fdjr off` work as well.
+- Your own position is shown inside a dungeon: an arrow in the direction you last walked, faint while you move or fight. The position is worked out by Forever Dungeon Routes (the game gives addons no coordinates in dungeons); this addon lets it measure while the journal map is open. Switch it off in the route menu ("Own position").
 - Works on the journal's own map and on the world map inside a dungeon.
 - Zooming and dragging the map work as usual; the route stays in place.
 - DungeonJournal's RPG Mode is respected: bosses you have not discovered yet stay `???`.
@@ -28,6 +29,7 @@ Both are separate addons and are not part of this package. Routes are created, i
 
 - Forever Dungeon Routes has no pulls or enemy positions, so none are shown. A route consists of paths, stops, notes and level changes.
 - Only dungeons that have a map in DungeonJournal show a route. Lower and Upper Blackrock Spire and the raids have no DungeonJournal map; Shadowfang Keep shows the levels DungeonJournal has.
+- The own position needs Forever Dungeon Routes 1.4.3 or newer with its own-position setting on. It appears after you have stood still for a moment, and it is not shown in combat (the last place stays, faint).
 - DungeonJournal has no plugin interface. This addon hooks into its map rendering and can stop working after a DungeonJournal update. If something is missing, it switches itself off and tells you in the chat.
 
 ## Credits

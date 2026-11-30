@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0
+
+- Your own position is now shown on the DungeonJournal map inside a dungeon, as an arrow that points the way you last walked (or a dot while the direction is unknown). It is shown faint while you move or fight and updates when you stand still.
+- The position comes from Forever Dungeon Routes' locator, which now also measures while the DungeonJournal map is open. It needs Forever Dungeon Routes 1.4.3 or newer, and its "show own position" setting on.
+- New menu entry "Own position" to switch the marker off.
+
 ## 1.0.1
 
 - The Drowned City: the route is now shown on the second level, Atal'Byzal, too (needs Forever Dungeon Routes 1.2.7 or newer).
