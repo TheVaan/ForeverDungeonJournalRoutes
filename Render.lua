@@ -3,6 +3,9 @@
 -- Everything lives in one overlay frame that is a child of the journal's map art holder
 -- (ForeverDungeonJournalFrame.dungeonMapArtHolder). The holder is exactly the map art, so a route
 -- coordinate (0..1, origin top-left, y down) lands at (x * width, -y * height) from its top-left.
+-- Normally one floor fills the holder. In the journal's both-levels view the holder shows a composite of
+-- several floors side by side: the route is then drawn as several "parts" (one per floor), and each
+-- part maps its floor coordinates onto the composite (points outside the shown piece are skipped).
 -- The holder moves with pan and is resized (and re-rendered by the journal) on zoom, and it clips its
 -- children, so the overlay needs no extra handling for either.
 local _, NS = ...
@@ -72,53 +75,76 @@ local function Arrow(x, y, dx, dy)
 	Line(2, x - dx * 5 + dy * 3, y - dy * 5 - dx * 3, x, y, 1.6, 0.08, 0.06, 0.03, 1)
 end
 
-local function DrawPath(FDR, path)
+-- map (optional): turns a floor coordinate into the coordinate on the holder, or nil when the point is
+-- outside the piece of the floor that is shown. The line is interrupted at such points.
+local function DrawPath(FDR, path, map)
 	local pts = path.pts
 	local n = floor(#pts / 2)
 	if n < 2 then return end
 	local side = path.kind == "side"
 	local t0, t1 = path.t0 or 0, path.t1 or 1
+	-- Waypoints as holder coordinates (0..1); nil in px/py when the point is outside.
+	local px, py = {}, {}
+	for i = 1, n do
+		local x, y = pts[2 * i - 1], pts[2 * i]
+		if map then x, y = map(x, y) end
+		if x and y then px[i], py[i] = x, y end
+	end
 	-- Gradient position follows the distance along the route (like FDR), not the waypoint number,
 	-- so unevenly spaced waypoints do not skew the colors. cum[i] = length up to waypoint i.
+	-- A segment with an outside end adds nothing.
 	local cum = { 0 }
 	for i = 2, n do
-		local dx, dy = (pts[2 * i - 1] - pts[2 * i - 3]) * width, (pts[2 * i] - pts[2 * i - 2]) * height
-		cum[i] = cum[i - 1] + sqrt(dx * dx + dy * dy)
+		local add = 0
+		if px[i] and px[i - 1] then
+			local dx, dy = (px[i] - px[i - 1]) * width, (py[i] - py[i - 1]) * height
+			add = sqrt(dx * dx + dy * dy)
+		end
+		cum[i] = cum[i - 1] + add
 	end
 	local total = cum[n] > 0 and cum[n] or 1
-	local ax, ay, aIndex = pts[1] * width, pts[2] * height, 1
+	local ax, ay, aIndex
+	if px[1] then ax, ay, aIndex = px[1] * width, py[1] * height, 1 end
 	local travelled, nextArrow = 0, ARROW_FIRST
 	for i = 2, n do
-		local x, y = pts[2 * i - 1] * width, pts[2 * i] * height
-		local dx, dy = x - ax, y - ay
-		local len = sqrt(dx * dx + dy * dy)
-		if len >= MIN_SEGMENT or i == n then
-			if len > 0 then
-				if side then
-					local start = -(travelled % (DASH + GAP))
-					while start < len do
-						local a, b = max(0, start), min(len, start + DASH)
-						if b > a then
-							Line(1, ax + dx * a / len, ay + dy * a / len, ax + dx * b / len, ay + dy * b / len,
-								LINE_SIDE, 0.90, 0.87, 0.75, 1)
+		if not px[i] then
+			-- Outside: the line stops at the last inside point and starts again at the next one.
+			ax, ay, aIndex = nil, nil, nil
+		elseif not ax then
+			ax, ay, aIndex = px[i] * width, py[i] * height, i
+		else
+			local x, y = px[i] * width, py[i] * height
+			local dx, dy = x - ax, y - ay
+			local len = sqrt(dx * dx + dy * dy)
+			-- The last point before an outside point must end a segment, so a merged one never bridges the gap.
+			if len >= MIN_SEGMENT or i == n or not px[i + 1] then
+				if len > 0 then
+					if side then
+						local start = -(travelled % (DASH + GAP))
+						while start < len do
+							local a, b = max(0, start), min(len, start + DASH)
+							if b > a then
+								Line(1, ax + dx * a / len, ay + dy * a / len, ax + dx * b / len, ay + dy * b / len,
+									LINE_SIDE, 0.90, 0.87, 0.75, 1)
+							end
+							start = start + DASH + GAP
 						end
-						start = start + DASH + GAP
-					end
-				else
-					-- Midpoint of the (possibly merged) segment, as FDR colors its segments.
-					local t = t0 + (t1 - t0) * ((cum[aIndex] + cum[i]) * 0.5 / total)
-					local red, green, blue = FDR.GradientColor(t)
-					Line(0, ax, ay, x, y, LINE_CASING, 0.05, 0.04, 0.03, 0.85)
-					Line(1, ax, ay, x, y, LINE_MAIN, red, green, blue, 1)
-					while nextArrow <= travelled + len do
-						local f = (nextArrow - travelled) / len
-						Arrow(ax + dx * f, ay + dy * f, dx, dy)
-						nextArrow = nextArrow + ARROW_STEP
+					else
+						-- Midpoint of the (possibly merged) segment, as FDR colors its segments.
+						local t = t0 + (t1 - t0) * ((cum[aIndex] + cum[i]) * 0.5 / total)
+						local red, green, blue = FDR.GradientColor(t)
+						Line(0, ax, ay, x, y, LINE_CASING, 0.05, 0.04, 0.03, 0.85)
+						Line(1, ax, ay, x, y, LINE_MAIN, red, green, blue, 1)
+						while nextArrow <= travelled + len do
+							local f = (nextArrow - travelled) / len
+							Arrow(ax + dx * f, ay + dy * f, dx, dy)
+							nextArrow = nextArrow + ARROW_STEP
+						end
 					end
 				end
+				travelled = travelled + len
+				ax, ay, aIndex = x, y, i
 			end
-			travelled = travelled + len
-			ax, ay, aIndex = x, y, i
 		end
 	end
 end
@@ -196,13 +222,15 @@ local function NearBoss(data, floorIndex, x, y)
 end
 
 -- RPG Mode of the journal keeps undiscovered bosses a "???": do not give their names away.
-local function StopHidden(ctx, stop)
+-- The journal's boss markers use raw floor coordinates and the journal's floor index, so the stop is
+-- compared untransformed against the part's floorIndex.
+local function StopHidden(ctx, part, stop)
 	local FDJ = ctx.FDJ
 	if stop.kind == "optional" or not ctx.dungeonName then return false end
 	if not (FDJ.IsRPGMode and FDJ.RPGMapBossHidden) then return false end
 	local okMode, on = pcall(FDJ.IsRPGMode)
 	if not (okMode and on) then return false end
-	local mapBoss = NearBoss(ctx.data, ctx.floorIndex, stop.x, stop.y)
+	local mapBoss = NearBoss(ctx.data, part.floorIndex, stop.x, stop.y)
 	local record
 	if mapBoss then
 		local dungeon = FDJ.DB and FDJ.DB[ctx.dungeonName]
@@ -214,18 +242,33 @@ local function StopHidden(ctx, stop)
 	return ok and hidden == true
 end
 
-local function LinkPin(ctx, to, x, y, label, size)
-	local index = NS.Mapping.FloorIndex(ctx.FDJ, ctx.FDR, ctx.data, to)
+-- A floor coordinate on the holder (0..1): through the part's map in the both-levels view, nil when outside.
+local function Place(part, x, y)
+	if part.map then return part.map(x, y) end
+	return x, y
+end
+
+local function PinSize(ctx)
+	return max(16, floor(ctx.baseH * 0.05))
+end
+
+-- forward: false for a pin that goes back to the previous floor ("<"), which decides ties between journal floors.
+local function LinkPin(ctx, part, to, x, y, label, size, forward)
+	local index = NS.Mapping.FloorIndex(ctx.FDJ, ctx.FDR, ctx.data, to, part.floorIndex, forward)
 	if not index then return end -- the journal has no map for that level
-	local pin = Pin("link", x, y, label, size, 0)
+	if index == part.floorIndex then return end -- that level is the one shown already
+	local px, py = Place(part, x, y)
+	if not (px and py) then return end
+	local pin = Pin("link", px, py, label, size, 0)
 	pin.title = ctx.FDR:GetFloorName(to)
 	pin.hint = NS.T("gotolevel")
 	pin.toIndex = index
 end
 
-local function DrawPins(ctx)
-	local FDR, route, floorNo, db = ctx.FDR, ctx.route, ctx.fdrFloor, ctx.db
-	local size = max(16, floor(ctx.baseH * 0.05))
+-- Stop and note pins of one part (one floor).
+local function DrawPins(ctx, part)
+	local FDR, route, floorNo, db = ctx.FDR, ctx.route, part.fdrFloor, ctx.db
+	local size = PinSize(ctx)
 	local FDJ = ctx.FDJ
 	local bossSize = floor(max(26, floor(ctx.baseH * 0.095)) * (FDJ.MapBossScale and FDJ.MapBossScale() or 1))
 	local bossOffset = bossSize > 0 and bossSize * 0.42 or 0
@@ -234,15 +277,18 @@ local function DrawPins(ctx)
 		local labels = FDR:GetStopLabels(route)
 		for i, stop in ipairs(route.stops or {}) do
 			if stop.x and stop.y and FDR.OnFloor(stop, floorNo) then
-				local isBoss = stop.kind == "boss"
-				local kind = (stop.kind == "rare" or stop.kind == "optional") and stop.kind or "boss"
-				local hidden = StopHidden(ctx, stop)
-				local pin = Pin(kind, stop.x, stop.y, labels[i], isBoss and size or size * 1.1, isBoss and bossOffset or 0)
-				pin.title = hidden and "???" or FDR:GetStopName(stop)
-				if not hidden then pin.note = FDR.LocText(stop, "note") end
-				if FDR:IsStopDone(ctx.key, route, i) then
-					pin:SetAlpha(0.55)
-					pin.check:Show()
+				local x, y = Place(part, stop.x, stop.y)
+				if x and y then
+					local isBoss = stop.kind == "boss"
+					local kind = (stop.kind == "rare" or stop.kind == "optional") and stop.kind or "boss"
+					local hidden = StopHidden(ctx, part, stop)
+					local pin = Pin(kind, x, y, labels[i], isBoss and size or size * 1.1, isBoss and bossOffset or 0)
+					pin.title = hidden and "???" or FDR:GetStopName(stop)
+					if not hidden then pin.note = FDR.LocText(stop, "note") end
+					if FDR:IsStopDone(ctx.key, route, i) then
+						pin:SetAlpha(0.55)
+						pin.check:Show()
+					end
 				end
 			end
 		end
@@ -251,24 +297,35 @@ local function DrawPins(ctx)
 	if db.notes then
 		for _, note in ipairs(route.notes or {}) do
 			if note.x and note.y and FDR.OnFloor(note, floorNo) then
-				local pin = Pin("note", note.x, note.y, "!", size, 0)
-				pin.title = FDR.LocText(note, "text") or ""
+				local x, y = Place(part, note.x, note.y)
+				if x and y then
+					local pin = Pin("note", x, y, "!", size, 0)
+					pin.title = FDR.LocText(note, "text") or ""
+				end
 			end
 		end
 		for _, note in ipairs(FDR.MapNotes and FDR.MapNotes[floorNo] or {}) do
 			if note.x and note.y then
-				local pin = Pin("note", note.x, note.y, "!", size, 0)
-				pin.title = FDR.LocText(note, "text") or ""
+				local x, y = Place(part, note.x, note.y)
+				if x and y then
+					local pin = Pin("note", x, y, "!", size, 0)
+					pin.title = FDR.LocText(note, "text") or ""
+				end
 			end
 		end
 	end
+end
 
-	-- Level changes: explicit links of the route, and the ends of consecutive main paths on different floors.
+-- Level changes of the floor shown (normal view only): explicit links of the route, and the ends of
+-- consecutive main paths on different floors.
+local function DrawLinks(ctx, part)
+	local route, floorNo = ctx.route, part.fdrFloor
+	local size = PinSize(ctx)
 	local explicit = {}
 	for _, link in ipairs(route.links or {}) do
 		if link.floor == floorNo and link.to and link.x and link.y then
 			explicit[#explicit + 1] = link
-			LinkPin(ctx, link.to, link.x, link.y, link.label or ">", size)
+			LinkPin(ctx, part, link.to, link.x, link.y, link.label or ">", size, true)
 		end
 	end
 	local function Covered(to, x, y)
@@ -283,10 +340,10 @@ local function DrawPins(ctx)
 			if previous and previous.floor ~= path.floor then
 				if previous.floor == floorNo then
 					local x, y = previous.pts[#previous.pts - 1], previous.pts[#previous.pts]
-					if not Covered(path.floor, x, y) then LinkPin(ctx, path.floor, x, y, ">", size) end
+					if not Covered(path.floor, x, y) then LinkPin(ctx, part, path.floor, x, y, ">", size, true) end
 				elseif path.floor == floorNo then
 					local x, y = path.pts[1], path.pts[2]
-					if not Covered(previous.floor, x, y) then LinkPin(ctx, previous.floor, x, y, "<", size) end
+					if not Covered(previous.floor, x, y) then LinkPin(ctx, part, previous.floor, x, y, "<", size, false) end
 				end
 			end
 			previous = path
@@ -308,7 +365,11 @@ function Render.Clear()
 	if layer then layer:Hide() end
 end
 
--- ctx: FDJ, FDR, db, holder, data, floorIndex, dungeonName, baseH, key, route, fdrFloor
+-- ctx: FDJ, FDR, db, holder, data (the journal's normal map data, never the composite), dungeonName, baseH,
+-- key, route, both (true in the both-levels view), and parts: an array of at least one
+-- { fdrFloor = FDR floor id, floorIndex = journal floor index, map = function(x, y) -> u, v or nil }.
+-- map is nil in the normal view; in the both-levels view it turns a floor coordinate into a coordinate
+-- on the composite, or returns nil for a point outside the piece of the floor that is shown.
 function Render.Draw(ctx)
 	local holder = ctx.holder
 	width, height = holder:GetSize()
@@ -317,10 +378,14 @@ function Render.Draw(ctx)
 	current = ctx
 	for _, pool in pairs(pools) do pool.used = 0 end
 	usedPins = 0
-	for _, path in ipairs(ctx.route.paths or {}) do
-		if path.floor == ctx.fdrFloor and path.pts then DrawPath(ctx.FDR, path) end
+	for _, part in ipairs(ctx.parts) do
+		for _, path in ipairs(ctx.route.paths or {}) do
+			if path.floor == part.fdrFloor and path.pts then DrawPath(ctx.FDR, path, part.map) end
+		end
+		DrawPins(ctx, part)
 	end
-	DrawPins(ctx)
+	-- All floors are visible in the both-levels view (and the journal hides its own level changes there).
+	if not ctx.both then DrawLinks(ctx, ctx.parts[1]) end
 	HideUnused()
 	layer:Show()
 end

@@ -1,8 +1,9 @@
 -- Routes for DungeonJournal: shows the routes of Forever Dungeon Routes (FDR) on the Dungeon Journal (FDJ) maps.
 --
 -- FDJ has no plugin interface, so this hooks FDJ.RenderCustomDungeonMap (every map render goes through it)
--- and draws on the journal's map art holder afterwards. Everything is wrapped so that an error here can
--- never break the journal's own map; if FDJ changes and the pieces are missing, the addon stays off.
+-- and draws on the journal's map art holder afterwards (on one floor, or on both in the journal's
+-- both-levels view). Everything is wrapped so that an error here can never break the journal's own map;
+-- if FDJ or FDR changes and the pieces are missing, the addon stays off.
 local _, NS = ...
 _G.ForeverDungeonJournalRoutes = NS
 
@@ -13,14 +14,13 @@ local strings = {
 	menutip = { "Choose the route and what is shown.", "Route und Anzeige wählen." },
 	stops = { "Boss numbers and stops", "Boss-Nummern und Stopps" },
 	notes = { "Notes", "Notizen" },
-	player = { "Own position", "Eigene Position" },
 	gotolevel = { "Click: go to this level.", "Klick: zu dieser Ebene wechseln." },
 	shown = { "Route shown.", "Route eingeblendet." },
 	hidden = { "Route hidden.", "Route ausgeblendet." },
 	missing = { "ForeverDungeonJournal and ForeverDungeonRoutes must be enabled.",
 		"ForeverDungeonJournal und ForeverDungeonRoutes müssen aktiviert sein." },
-	incompatible = { "Unsupported Dungeon Journal version; routes are disabled.",
-		"Nicht unterstützte Dungeon-Journal-Version; Routen sind deaktiviert." },
+	incompatible = { "Unsupported version of DungeonJournal or Forever Dungeon Routes; routes are disabled.",
+		"Nicht unterstützte Version von DungeonJournal oder Forever Dungeon Routes; Routen sind deaktiviert." },
 	ready = { "Ready. /fdjr shows or hides the route on the journal maps.",
 		"Bereit. /fdjr blendet die Route auf den Journal-Karten ein oder aus." },
 }
@@ -29,12 +29,18 @@ function NS.T(key)
 	return s and s[DE and 2 or 1] or key
 end
 function NS.Print(text)
-	DEFAULT_CHAT_FRAME:AddMessage("|cffe6b85cRoutes for DungeonJournal|r:" .. tostring(text))
+	DEFAULT_CHAT_FRAME:AddMessage("|cffe6b85cRoutes for DungeonJournal|r: " .. tostring(text))
 end
 
-local max, floor = math.max, math.floor
+-- The FDR functions this addon calls; if one is missing, FDR is too different.
+local FDR_FUNCTIONS = {
+	"GetActiveRoute", "SetActiveRoute", "GetRoutes", "GetRouteName", "GetRouteStartFloor", "GetKeyForFloor",
+	"GetKeyName", "GetFloorName", "GetStopLabels", "GetStopName", "IsStopDone", "OnFloor", "LocText",
+	"GradientColor", "On",
+}
+
 local FDJ, FDR, db
-local last              -- { data = FDJ map data } of the last map render
+local last              -- { data = FDJ map data, both = both-levels view shown } of the last map render
 local lastKey           -- FDR dungeon key of what is shown now (nil: no route here)
 local controls
 
@@ -55,8 +61,14 @@ local function SelectRoute(key, route)
 	FDR:SetActiveRoute(key, route.id) -- fires ROUTE_CHANGED, which redraws
 	local jf = _G.ForeverDungeonJournalFrame
 	local start = FDR:GetRouteStartFloor(route)
-	local index = start and last and NS.Mapping.FloorIndex(FDJ, FDR, last.data, start)
-	if index and jf and index ~= jf.dungeonMapFloor then
+	-- In the both-levels view all floors are visible, so there is nothing to jump to.
+	if not (start and last and not last.both) then return end
+	if not jf then return end
+	-- Stay where we are if the floor shown is already the start floor (a floor can appear twice in the journal).
+	local _, shown = NS.Mapping.Resolve(FDJ, FDR, last.data, jf.dungeonMapFloor or 1)
+	if shown == start then return end
+	local index = NS.Mapping.FloorIndex(FDJ, FDR, last.data, start)
+	if index and index ~= jf.dungeonMapFloor then
 		if FDJ.ResetDungeonMapView then FDJ.ResetDungeonMapView() end
 		FDJ.RenderCustomDungeonMap(last.data, index)
 	end
@@ -80,8 +92,6 @@ local function OpenMenu(owner)
 				function() db.stops = not db.stops Redraw() end)
 			root:CreateCheckbox(NS.T("notes"), function() return db.notes end,
 				function() db.notes = not db.notes Redraw() end)
-			root:CreateCheckbox(NS.T("player"), function() return db.player end,
-				function() db.player = not db.player Redraw() end)
 		end)
 	else
 		-- No menu API: step through the routes.
@@ -147,13 +157,10 @@ Refresh = function(data)
 	local holder = jf and jf.dungeonMapArtHolder
 	local panel = jf and jf.dungeonMapPanel
 	if not (holder and panel and data) then return end
-	last = { data = data }
+	data = data.fdjSource or data -- the normal data table, even if a composite one is passed
 	local floorIndex = jf.dungeonMapFloor or 1
-	local key, fdrFloor = NS.Mapping.Resolve(FDJ, FDR, data, floorIndex)
-	-- The own position does not depend on the route being shown.
-	local _, holderH = holder:GetSize()
-	local baseH = jf.dungeonMapBaseH or holderH or 368
-	NS.Player.Set(FDR, holder, db.player and key or nil, fdrFloor, max(22, floor(baseH * 0.06)))
+	local key, parts, both = NS.Mapping.View(FDJ, FDR, data, floorIndex)
+	last = { data = data, both = both }
 	local route = key and FDR:GetActiveRoute(key)
 	lastKey = route and key or nil
 	UpdateControls(panel, holder, lastKey)
@@ -161,10 +168,11 @@ Refresh = function(data)
 		NS.Render.Clear()
 		return
 	end
+	local _, holderH = holder:GetSize()
 	NS.Render.Draw({
-		FDJ = FDJ, FDR = FDR, db = db, holder = holder, data = data, floorIndex = floorIndex,
-		dungeonName = NS.Mapping.DungeonName(FDJ, data), baseH = baseH,
-		key = key, route = route, fdrFloor = fdrFloor,
+		FDJ = FDJ, FDR = FDR, db = db, holder = holder, data = data,
+		dungeonName = NS.Mapping.DungeonName(FDJ, data), baseH = jf.dungeonMapBaseH or holderH or 368,
+		key = key, route = route, parts = parts, both = both,
 	})
 end
 
@@ -173,8 +181,11 @@ end
 local function Start()
 	FDJ, FDR = _G.ForeverDungeonJournal_NS, _G.ForeverDungeonRoutes
 	if not (FDJ and FDR and FDR.db) then NS.Print(NS.T("missing")) return end
-	if not (type(FDJ.RenderCustomDungeonMap) == "function" and type(FDJ.DUNGEON_MAPS) == "table"
-		and FDR.GetActiveRoute and FDR.GetKeyForFloor and FDR.GetStopLabels and FDR.On and FDR.GradientColor) then
+	local compatible = type(FDJ.RenderCustomDungeonMap) == "function" and type(FDJ.DUNGEON_MAPS) == "table"
+	for _, name in ipairs(FDR_FUNCTIONS) do
+		if type(FDR[name]) ~= "function" then compatible = false end
+	end
+	if not compatible then
 		NS.Print(NS.T("incompatible"))
 		return
 	end
@@ -184,9 +195,7 @@ local function Start()
 	if db.show == nil then db.show = true end
 	if db.stops == nil then db.stops = true end
 	if db.notes == nil then db.notes = true end
-	if db.player == nil then db.player = true end
-	-- Without the hook the position still shows, but only while an FDR window is open too.
-	NS.Player.InstallLocatorHook(FDR)
+	db.player = nil -- setting removed in 1.1.1
 
 	hooksecurefunc(FDJ, "RenderCustomDungeonMap", function(data) Safe(Refresh, data) end)
 	for _, event in ipairs({ "ROUTE_CHANGED", "PROGRESS_CHANGED", "ROUTE_LIST_CHANGED", "EDITOR_CHANGED" }) do

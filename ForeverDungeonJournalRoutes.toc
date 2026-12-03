@@ -14,5 +14,4 @@
 
 Mapping.lua
 Render.lua
-Player.lua
 Core.lua
