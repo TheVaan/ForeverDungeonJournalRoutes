@@ -4,8 +4,8 @@
 -- so no coordinate conversion is needed, only the floor identification:
 --   * FDJ floors with a uiMapID use the client's own map; FDR uses that uiMapID as its floor id.
 --     (Some floors have both a uiMapID and a texture: the uiMapID wins.)
---   * FDJ floors with only a custom picture (the new Forever dungeons, Zul'Farrak, Sunken Temple)
---     are identified by the base name of their texture file, see PICTURES below. This does not
+--   * FDJ floors with only a custom picture (the new Forever dungeons and raids, Zul'Farrak, Sunken
+--     Temple, Lower Blackrock Spire, Onyxia's Lair) are identified by the base name of their texture file, see PICTURES below. This does not
 --     depend on the floor order, so FDJ may insert or repeat floors without breaking the mapping.
 --   * FDJ's "both levels" view (a composite of several floors) is described by Mapping.View.
 local _, NS = ...
@@ -35,6 +35,23 @@ local PICTURES = {
 	excavationsitemap               = 1029981,
 	zulfarrakmap                    = 219,
 	sunkentemplemap                 = 220,
+	-- Raids
+	barrowdeepsmap                  = 1030521,
+	barrowdeepsvordanaarprisonmap   = 1030522,
+	barrowdeepsshadowexpansemap     = 1030523,
+	hyjalsummitmap                  = 1029811,
+	hyjalsummitundergrovemap        = 1029812,
+	hyjalsummitemeraldantechambermap = 1029813, -- "The Rootspire" in FDR, same picture
+	hyjalsummitdreamboundpinnaclemap = 1029814,
+	onyxiaslairmap                  = 248,     -- FDR uses the client's map, FDJ a copy of it
+	-- Lower Blackrock Spire: FDJ's file numbers and order do not match the client's floor ids,
+	-- these pairs were matched by comparing the map art.
+	lowerblackrockspireentrance     = 252,
+	lowerblackrockspire3            = 251,
+	lowerblackrockspire4            = 250,
+	lowerblackrockspireurok         = 253,
+	lowerblackrockspire5            = 254,
+	lowerblackrockspire6            = 255,
 }
 
 -- The FDR floor id for an FDJ floor table, or nil.

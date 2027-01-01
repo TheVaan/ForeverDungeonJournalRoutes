@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- New: routes on the maps that DungeonJournal 4 added: The Barrow Deeps, Hyjal Summit, Onyxia's Lair and Lower Blackrock Spire.
+- Tested with DungeonJournal 4.0.3 and Forever Dungeon Routes 1.8.3.
+
 ## 1.1.1
 
 - The own-position marker and the menu entry "Own position" are removed again. DungeonJournal 3.0 now shows your position on its dungeon maps itself. The two addons also no longer both measure the position while the journal map is open.
