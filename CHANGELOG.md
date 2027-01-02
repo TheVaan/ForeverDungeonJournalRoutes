@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed: no route on maps that DungeonJournal now names with a file extension, among them The Barrow Deeps, Hyjal Summit, Onyxia's Lair, the entrance of Lower Blackrock Spire and the Forever dungeons.
+- Stratholme: the standard route now switches to the living or undead side by itself, matching the map shown. Own routes are not replaced.
+- Tested with DungeonJournal 4.0.3 and Forever Dungeon Routes 1.9.0.
+
 ## 1.2.0
 
 - New: routes on the maps that DungeonJournal 4 added: The Barrow Deeps, Hyjal Summit, Onyxia's Lair and Lower Blackrock Spire.

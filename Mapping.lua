@@ -61,7 +61,9 @@ local function FloorId(floorData)
 	local texture = floorData.texture
 	if type(texture) ~= "string" then return nil end
 	local base = texture:match("([^\\/]+)$")
-	return base and PICTURES[base:lower()] or nil
+	if not base then return nil end
+	-- FDJ writes some paths with the file extension and some without.
+	return PICTURES[(base:lower():gsub("%.blp$", ""))]
 end
 
 local nameByData

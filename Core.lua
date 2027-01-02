@@ -176,6 +176,18 @@ Refresh = function(data)
 	})
 end
 
+-- Stratholme has one standard route per side and FDJ one page per side. Let FDR pick the route that belongs
+-- to the floor shown, as it does on its own map (it never replaces an own route). Only on a map render of the
+-- journal, not on redraws, so that a route chosen in the menu is not switched back right away.
+local function MatchRoute(data)
+	local jf = _G.ForeverDungeonJournalFrame
+	if not (jf and data and FDR.MatchRouteToFloor) then return end -- FDR before 1.3.1
+	local key, floor = NS.Mapping.Resolve(FDJ, FDR, data, jf.dungeonMapFloor or 1)
+	if not key then return end
+	last = { data = data.fdjSource or data, both = data.fdjSource ~= nil } -- a switch redraws this map
+	FDR:MatchRouteToFloor(key, floor)
+end
+
 -- Start-up ---------------------------------------------------------------------------------
 
 local function Start()
@@ -197,7 +209,10 @@ local function Start()
 	if db.notes == nil then db.notes = true end
 	db.player = nil -- setting removed in 1.1.1
 
-	hooksecurefunc(FDJ, "RenderCustomDungeonMap", function(data) Safe(Refresh, data) end)
+	hooksecurefunc(FDJ, "RenderCustomDungeonMap", function(data)
+		Safe(MatchRoute, data)
+		Safe(Refresh, data)
+	end)
 	for _, event in ipairs({ "ROUTE_CHANGED", "PROGRESS_CHANGED", "ROUTE_LIST_CHANGED", "EDITOR_CHANGED" }) do
 		FDR:On(event, Redraw)
 	end
